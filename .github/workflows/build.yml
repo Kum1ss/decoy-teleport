@@ -9,67 +9,58 @@ on:
 
 jobs:
   build:
-    name: Linux x86_64 (CS2)
-    runs-on: ubuntu-20.04
-
-    env:
-      HL2SDK_ROOT: "${{ github.workspace }}"
-      MMS_PATH:    "${{ github.workspace }}/metamod-source"
-      MANIFEST_PATH: "${{ github.workspace }}/metamod-source/hl2sdk-manifests"
+    name: Linux SteamRT3 (CS2)
+    runs-on: ubuntu-latest
+    container: ghcr.io/source2ze/build-containers:steamrt3
 
     steps:
       - name: Checkout plugin
         uses: actions/checkout@v4
+        with:
+          path: decoy_teleport
 
-      - name: Install system dependencies
-        run: |
-          export DEBIAN_FRONTEND=noninteractive
-          sudo apt-get update -qy
-          sudo apt-get install -y git clang-10 clang++-10 binutils python3
-          python3 -m pip install --upgrade pip importlib-metadata
-          python3 -m pip install setuptools==45.2.0
-
-      - name: Install AMBuild
-        run: |
-          git clone https://github.com/alliedmodders/ambuild.git
-          pip install ./ambuild
-
-      - name: Checkout Metamod:Source (+ hl2sdk-manifests)
-        run: |
-          git clone --recursive --branch master --single-branch \
-            https://github.com/alliedmodders/metamod-source.git
+      - name: Checkout Metamod:Source
+        uses: actions/checkout@v4
+        with:
+          repository: alliedmodders/metamod-source
+          ref: master
+          path: metamod-source
+          submodules: recursive
 
       - name: Checkout hl2sdk (cs2)
-        run: |
-          git clone --recursive --branch cs2 --single-branch \
-            https://github.com/alliedmodders/hl2sdk.git hl2sdk-cs2
+        uses: actions/checkout@v4
+        with:
+          repository: alliedmodders/hl2sdk
+          ref: cs2
+          path: hl2sdk-cs2
 
       - name: Configure
-        working-directory: native
+        working-directory: decoy_teleport/native
         run: |
           mkdir -p build && cd build
           python3 ../configure.py \
-            -s cs2 \
-            --targets x86_64 \
             --enable-optimize \
-            --hl2sdk-root=$HL2SDK_ROOT \
-            --mms-path=$MMS_PATH \
-            --hl2sdk-manifests=$MANIFEST_PATH
+            --sdks cs2 \
+            --hl2sdk-root   "$GITHUB_WORKSPACE" \
+            --mms-path      "$GITHUB_WORKSPACE/metamod-source" \
+            --hl2sdk-manifests "$GITHUB_WORKSPACE/metamod-source/hl2sdk-manifests"
           echo "--- AMBuild config present ---"
           ls -la
 
       - name: Build
-        working-directory: native/build
+        working-directory: decoy_teleport/native/build
         run: ambuild
 
-      - name: List package output
-        working-directory: native/build
-        run: find package -type f 2>/dev/null || echo "No package dir found"
+      - name: Check glibc requirements
+        run: |
+          SO=$(find decoy_teleport/native/build -name "decoy_teleport.so" | head -1)
+          echo "Found: $SO"
+          objdump -T "$SO" | grep GLIBC | grep -oP 'GLIBC_\S+' | sort -u
 
       - name: Create archive
         run: |
-          cd native/build/package
-          zip -r "${{ github.workspace }}/DecoyTeleport-linux64.zip" addons
+          cd decoy_teleport/native/build/package
+          zip -r "$GITHUB_WORKSPACE/DecoyTeleport-linux64.zip" addons
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
