@@ -1,0 +1,29 @@
+# vim: set sts=2 ts=8 sw=2 tw=99 et ft=python:
+import os
+
+for sdk_target in MMSPlugin.sdk_targets:
+  sdk = sdk_target.sdk
+  cxx = sdk_target.cxx
+
+  cxx.cxxflags += ['-Wno-invalid-offsetof', '-Wno-reorder-ctor']
+  if cxx.target.platform == 'linux':
+    cxx.defines += [
+      'bswap_16=__builtin_bswap16',
+      'bswap_32=__builtin_bswap32',
+      'bswap_64=__builtin_bswap64',
+    ]
+
+  binary = MMSPlugin.HL2Library(builder, cxx, MMSPlugin.plugin_name, sdk)
+
+  binary.compiler.cxxincludes += [
+    os.path.join(builder.sourcePath, 'include'),
+  ]
+
+  binary.sources += [
+    'src/decoy_teleport.cpp',
+    'src/vip_checker.cpp',
+    'src/config.cpp',
+  ]
+
+  nodes = builder.Add(binary)
+  MMSPlugin.binaries += [nodes]

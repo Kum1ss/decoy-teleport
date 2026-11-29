@@ -19,7 +19,7 @@ jobs:
         with:
           path: decoy_teleport
 
-      - name: Checkout Metamod:Source (+ hl2sdk-manifests submodule)
+      - name: Checkout Metamod:Source
         uses: actions/checkout@v4
         with:
           repository: alliedmodders/metamod-source
@@ -38,20 +38,21 @@ jobs:
         working-directory: decoy_teleport/native
         run: |
           echo "=== pwd ===" && pwd
-          echo "=== deps/ ===" && ls -la "$GITHUB_WORKSPACE/deps/"
-          echo "=== ambuild2 location ===" && python3 -c "import ambuild2; print(ambuild2.__file__)"
+          echo "=== deps ===" && ls -la "$GITHUB_WORKSPACE/deps/"
+          python3 -c "import ambuild2; print('ambuild2:', ambuild2.__file__)"
           mkdir -p build
           cd build
           echo "=== pwd inside build ===" && pwd
-          python3 -X dev ../configure.py \
+          python3 ../configure.py \
             --enable-optimize \
-            --sdks cs2 \
-            --hl2sdk-root   "$GITHUB_WORKSPACE/deps" \
-            --mms_path      "$GITHUB_WORKSPACE/deps/metamod-source" \
+            -s cs2 \
+            --targets x86_64 \
+            --hl2sdk-root     "$GITHUB_WORKSPACE/deps" \
+            --mms_path        "$GITHUB_WORKSPACE/deps/metamod-source" \
             --hl2sdk-manifests "$GITHUB_WORKSPACE/deps/metamod-source/hl2sdk-manifests"
-          echo "=== exit code: $? ==="
-          echo "=== ls after configure ===" && ls -la
-          find . -name ".ambuild2" -maxdepth 3 || echo "WARNING: .ambuild2 not found"
+          echo "=== exit $? ==="
+          echo "=== ls build ===" && ls -la
+          find . -name ".ambuild2" -maxdepth 3 && echo "✓ .ambuild2 found" || echo "✗ .ambuild2 NOT found"
 
       - name: Build
         working-directory: decoy_teleport/native/build
