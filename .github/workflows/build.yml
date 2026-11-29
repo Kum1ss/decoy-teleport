@@ -10,85 +10,70 @@ on:
 jobs:
   build:
     name: Linux x86_64 (CS2)
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-20.04
+
+    env:
+      HL2SDK_ROOT: "${{ github.workspace }}"
+      MMS_PATH:    "${{ github.workspace }}/metamod-source"
+      MANIFEST_PATH: "${{ github.workspace }}/metamod-source/hl2sdk-manifests"
 
     steps:
       - name: Checkout plugin
         uses: actions/checkout@v4
-        with:
-          path: decoy_teleport
-
-      - name: Checkout AMBuild
-        uses: actions/checkout@v4
-        with:
-          repository: alliedmodders/ambuild
-          path: ambuild
-
-      - name: Checkout Metamod:Source
-        uses: actions/checkout@v4
-        with:
-          repository: alliedmodders/metamod-source
-          ref: master
-          path: metamod-source
-
-      - name: Checkout hl2sdk (cs2)
-        uses: actions/checkout@v4
-        with:
-          repository: alliedmodders/hl2sdk
-          ref: cs2
-          path: hl2sdk-cs2
-
-      - name: Checkout hl2sdk-manifests
-        uses: actions/checkout@v4
-        with:
-          repository: alliedmodders/hl2sdk-manifests
-          path: hl2sdk-manifests
 
       - name: Install system dependencies
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends \
-            clang-14 lld-14 \
-            python3 python3-pip
-          sudo update-alternatives --install /usr/bin/cc  cc  /usr/bin/clang-14   100
-          sudo update-alternatives --install /usr/bin/c++ c++ /usr/bin/clang++-14 100
+          export DEBIAN_FRONTEND=noninteractive
+          sudo apt-get update -qy
+          sudo apt-get install -y git clang-10 clang++-10 binutils python3
+          python3 -m pip install --upgrade pip importlib-metadata
+          python3 -m pip install setuptools==45.2.0
 
       - name: Install AMBuild
-        run: pip3 install ./ambuild
+        run: |
+          git clone https://github.com/alliedmodders/ambuild.git
+          pip install ./ambuild
+
+      - name: Checkout Metamod:Source (+ hl2sdk-manifests)
+        run: |
+          git clone --recursive --branch master --single-branch \
+            https://github.com/alliedmodders/metamod-source.git
+
+      - name: Checkout hl2sdk (cs2)
+        run: |
+          git clone --recursive --branch cs2 --single-branch \
+            https://github.com/alliedmodders/hl2sdk.git hl2sdk-cs2
 
       - name: Configure
-        working-directory: decoy_teleport/native
+        working-directory: native
         run: |
           mkdir -p build && cd build
           python3 ../configure.py \
-            --hl2sdk-root   "$GITHUB_WORKSPACE" \
-            --mms-path      "$GITHUB_WORKSPACE/metamod-source" \
-            --hl2sdk-manifests "$GITHUB_WORKSPACE/hl2sdk-manifests"
+            -s cs2 \
+            --targets x86_64 \
+            --enable-optimize \
+            --hl2sdk-root=$HL2SDK_ROOT \
+            --mms-path=$MMS_PATH \
+            --hl2sdk-manifests=$MANIFEST_PATH
+          echo "--- AMBuild config present ---"
+          ls -la
 
       - name: Build
-        working-directory: decoy_teleport/native/build
+        working-directory: native/build
         run: ambuild
 
-      - name: Collect artifacts
+      - name: List package output
+        working-directory: native/build
+        run: find package -type f 2>/dev/null || echo "No package dir found"
+
+      - name: Create archive
         run: |
-          mkdir -p dist/addons/decoy_teleport/bin/linux64
-          mkdir -p dist/addons/metamod
-
-          find decoy_teleport/native/build -name "decoy_teleport.so" -exec \
-            cp {} dist/addons/decoy_teleport/bin/linux64/ \;
-
-          cp decoy_teleport/native/addons/metamod/decoy_teleport.vdf \
-             dist/addons/metamod/
-
-          cp decoy_teleport/native/gamedata/decoy_teleport.games.txt \
-             dist/addons/decoy_teleport/
-
-          cp decoy_teleport/native/addons/decoy_teleport/decoy_teleport.ini.example \
-             dist/addons/decoy_teleport/
+          cd native/build/package
+          zip -r "${{ github.workspace }}/DecoyTeleport-linux64.zip" addons
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
           name: DecoyTeleport-linux64
-          path: dist/
+          path: DecoyTeleport-linux64.zip
           retention-days: 30
