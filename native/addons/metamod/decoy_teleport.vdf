@@ -1,0 +1,5 @@
+"Plugin"
+{
+    "file"    "addons/decoy_teleport/bin/linux64/decoy_teleport"
+    "alias"   "decoy_teleport"
+}

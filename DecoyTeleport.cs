@@ -1,156 +1,111 @@
 using CounterStrikeSharp.API;
 using CounterStrikeSharp.API.Core;
 using CounterStrikeSharp.API.Core.Attributes;
-using CounterStrikeSharp.API.Modules.Events;
+using CounterStrikeSharp.API.Modules.Utils;
 using System;
-using System.Collections.Generic;
 
 namespace DecoyTeleportPlugin;
 
-[MinimumApiVersion(80)]
-public class DecoyTeleportPlugin : BasePlugin
+[MinimumApiVersion(379)]
+public class DecoyTeleportPlugin : BasePlugin, IPluginConfig<PluginConfig>
 {
-    public override string ModuleName => "Decoy Teleport";
-    public override string ModuleVersion => "1.0.0";
-    public override string ModuleAuthor => "Developer";
-    public override string ModuleDescription => "Teleports player to decoy grenade landing position";
+    public override string ModuleName        => "Decoy Teleport";
+    public override string ModuleVersion     => "1.1.0";
+    public override string ModuleAuthor      => "Developer";
+    public override string ModuleDescription => "Teleports VIP players to decoy grenade landing position";
 
-    private Dictionary<CBaseGrenade, CCSPlayerController> _decoyGrenades = new();
-    private HashSet<CBaseGrenade> _processedGrenades = new();
+    public PluginConfig Config { get; set; } = new();
+
+    private VipChecker? _vip;
+
+    public void OnConfigParsed(PluginConfig config)
+    {
+        Config = config;
+        _vip   = new VipChecker(config);
+    }
 
     public override void Load(bool hotReload)
     {
-        RegisterEventHandler<EventGrenadeThrown>(OnGrenadeThrown);
-        RegisterEventHandler<EventItemEquip>(OnItemEquip);
-        
-        HookEntityOutput("decoy_projectile", "OnCreate", OnDecoyCreate);
+        RegisterEventHandler<EventDecoyStarted>(OnDecoyStarted);
+
+        RegisterListener<Listeners.OnClientAuthorized>((slot, steamId) =>
+        {
+            _vip?.Preload(steamId.SteamId64);
+        });
+
+        RegisterListener<Listeners.OnClientDisconnect>(slot =>
+        {
+            var player = Utilities.GetPlayerFromSlot(slot);
+            if (player?.AuthorizedSteamID != null)
+                _vip?.Invalidate(player.AuthorizedSteamID.SteamId64);
+        });
 
         base.Load(hotReload);
     }
 
-    private HookResult OnGrenadeThrown(EventGrenadeThrown @event, GameEventInfo info)
+    private HookResult OnDecoyStarted(EventDecoyStarted @event, GameEventInfo info)
     {
-        if (@event == null || @event.Userid == null)
+        if (@event == null)
             return HookResult.Continue;
 
         var player = @event.Userid;
-        
-        if (player == null || !player.IsValid)
+
+        if (player == null || !player.IsValid || player.IsBot || player.IsHLTV)
             return HookResult.Continue;
 
-        // Получаем брошенный объект гранаты
-        var grenadeEntity = GetPlayerGrenadeEntity(player);
-        
-        if (grenadeEntity != null && grenadeEntity.DesignerName == "decoy_projectile")
+        if (_vip == null || !_vip.IsVip(player))
         {
-            _decoyGrenades[grenadeEntity] = player;
+            player.PrintToChat(Config.NotVipMessage);
+            return HookResult.Continue;
         }
 
+        if (!IsValidDecoyProjectile(@event.Entityid))
+            return HookResult.Continue;
+
+        if (player.PlayerPawn == null || !player.PlayerPawn.IsValid)
+            return HookResult.Continue;
+
+        var pawn = player.PlayerPawn.Value;
+        if (pawn == null || !pawn.IsValid)
+            return HookResult.Continue;
+
+        TeleportPlayer(pawn, player, new Vector(@event.X, @event.Y, @event.Z));
+
         return HookResult.Continue;
     }
 
-    private HookResult OnItemEquip(EventItemEquip @event, GameEventInfo info)
+    private static bool IsValidDecoyProjectile(int entityId)
     {
-        return HookResult.Continue;
-    }
-
-    private void OnDecoyCreate(CEntityInstance entity, string output, CEntityInstance activator, CEntityInstance caller, CVariant value, float delay)
-    {
-        if (entity == null || entity is not CBaseGrenade grenade)
-            return;
-
-        Task.Delay(100).ContinueWith(_ =>
+        try
         {
-            Server.NextFrame(() =>
-            {
-                if (!_decoyGrenades.TryGetValue(grenade, out var player))
-                    return;
-
-                if (!player.IsValid || player.PlayerPawn == null || !player.PlayerPawn.IsValid)
-                {
-                    _decoyGrenades.Remove(grenade);
-                    return;
-                }
-
-                // Получаем позицию гранаты при приземлении
-                var grenadePos = grenade.AbsOrigin;
-                
-                if (grenadePos == null)
-                    return;
-
-                // Проверяем, обработали ли уже эту гранату
-                if (_processedGrenades.Contains(grenade))
-                    return;
-
-                _processedGrenades.Add(grenade);
-
-                // Телепортируем игрока на позицию гранаты
-                TeleportPlayer(player, grenadePos);
-
-                // Удаляем из словаря
-                _decoyGrenades.Remove(grenade);
-            });
-        });
+            var grenade = Utilities.GetEntityFromIndex<CBaseEntity>(entityId);
+            return grenade != null && grenade.IsValid && grenade.DesignerName == "decoy_projectile";
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"[DecoyTeleport] Grenade validation error: {ex.Message}");
+            return false;
+        }
     }
 
-    private void TeleportPlayer(CCSPlayerController player, Vector pos)
+    private static void TeleportPlayer(CCSPlayerPawn pawn, CCSPlayerController player, Vector pos)
     {
-        if (player == null || !player.IsValid || player.PlayerPawn == null || !player.PlayerPawn.IsValid)
+        if (pawn == null || !pawn.IsValid || player == null || !player.IsValid)
             return;
 
         try
         {
-            var pawn = player.PlayerPawn.Value;
-            
-            if (pawn == null || !pawn.IsValid)
-                return;
-
-            // Устанавливаем новую позицию
-            pawn.AbsOrigin = pos;
             pawn.Teleport(pos, pawn.AbsRotation, pawn.AbsVelocity);
-
-            // Логируем телепортацию
-            Console.WriteLine($"[DecoyTeleport] Игрок {player.PlayerName} телепортирован в позицию {pos}");
+            Console.WriteLine($"[DecoyTeleport] '{player.PlayerName}' teleported to ({pos.X:F2}, {pos.Y:F2}, {pos.Z:F2})");
         }
         catch (Exception ex)
         {
-            Console.WriteLine($"[DecoyTeleport] Ошибка при телепортации: {ex.Message}");
+            Console.WriteLine($"[DecoyTeleport] Teleport error for '{player.PlayerName}': {ex.Message}");
         }
-    }
-
-    private CBaseGrenade? GetPlayerGrenadeEntity(CCSPlayerController player)
-    {
-        if (player == null || !player.IsValid)
-            return null;
-
-        try
-        {
-            var entities = Utilities.FindAllEntitiesByDesignerName<CBaseGrenade>("decoy_projectile");
-            
-            foreach (var grenade in entities)
-            {
-                if (grenade == null || !grenade.IsValid)
-                    continue;
-
-                // Проверяем, принадлежит ли граната этому игроку
-                if (grenade.OwnerEntity?.Value is CCSPlayerController owner && owner == player)
-                {
-                    return grenade;
-                }
-            }
-        }
-        catch (Exception ex)
-        {
-            Console.WriteLine($"[DecoyTeleport] Ошибка при поиске гранаты: {ex.Message}");
-        }
-
-        return null;
     }
 
     public override void Unload(bool hotReload)
     {
-        _decoyGrenades.Clear();
-        _processedGrenades.Clear();
         base.Unload(hotReload);
     }
 }

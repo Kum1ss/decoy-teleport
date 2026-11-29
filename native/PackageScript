@@ -1,0 +1,33 @@
+"""
+PackageScript — collects build output into a deployable archive.
+Run after `ambuild` completes in the build/ directory.
+"""
+
+import os
+
+package_path = builder.packageFolder
+
+# .so goes into addons/decoy_teleport/bin/linux64/
+plugin_dir = os.path.join(package_path, 'addons', 'decoy_teleport', 'bin', 'linux64')
+metamod_dir = os.path.join(package_path, 'addons', 'metamod')
+gamedata_dir = os.path.join(package_path, 'addons', 'decoy_teleport', 'gamedata')
+cfg_dir = os.path.join(package_path, 'addons', 'decoy_teleport')
+
+for folder in [plugin_dir, metamod_dir, gamedata_dir, cfg_dir]:
+    builder.AddFolder(folder)
+
+# .so binary (AMBuild places it in build output)
+for cxx_task in MMSPlugin.binaries:
+    builder.Install(plugin_dir, cxx_task.binary)
+
+# .vdf Metamod loader
+builder.Install(metamod_dir,
+    os.path.join(builder.sourcePath, 'addons', 'metamod', 'decoy_teleport.vdf'))
+
+# gamedata
+builder.Install(gamedata_dir,
+    os.path.join(builder.sourcePath, 'gamedata', 'decoy_teleport.games.txt'))
+
+# example config
+builder.Install(cfg_dir,
+    os.path.join(builder.sourcePath, 'addons', 'decoy_teleport', 'decoy_teleport.ini.example'))

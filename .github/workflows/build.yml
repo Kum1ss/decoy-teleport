@@ -1,0 +1,94 @@
+name: Build DecoyTeleport
+
+on:
+  push:
+    branches: [master, main]
+  pull_request:
+    branches: [master, main]
+  workflow_dispatch:
+
+jobs:
+  build:
+    name: Linux x86_64 (CS2)
+    runs-on: ubuntu-22.04
+
+    steps:
+      - name: Checkout plugin
+        uses: actions/checkout@v4
+        with:
+          path: decoy_teleport
+
+      - name: Checkout AMBuild
+        uses: actions/checkout@v4
+        with:
+          repository: alliedmodders/ambuild
+          path: ambuild
+
+      - name: Checkout Metamod:Source
+        uses: actions/checkout@v4
+        with:
+          repository: alliedmodders/metamod-source
+          ref: master
+          path: metamod-source
+
+      - name: Checkout hl2sdk (cs2)
+        uses: actions/checkout@v4
+        with:
+          repository: alliedmodders/hl2sdk
+          ref: cs2
+          path: hl2sdk-cs2
+
+      - name: Checkout hl2sdk-manifests
+        uses: actions/checkout@v4
+        with:
+          repository: alliedmodders/hl2sdk-manifests
+          path: hl2sdk-manifests
+
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends \
+            clang-14 lld-14 \
+            python3 python3-pip
+          sudo update-alternatives --install /usr/bin/cc  cc  /usr/bin/clang-14   100
+          sudo update-alternatives --install /usr/bin/c++ c++ /usr/bin/clang++-14 100
+
+      - name: Install AMBuild
+        run: pip3 install ./ambuild
+
+      - name: Configure
+        working-directory: decoy_teleport/native
+        run: |
+          mkdir -p build && cd build
+          python3 ../configure.py \
+            --hl2sdk-root   "$GITHUB_WORKSPACE" \
+            --mms-path      "$GITHUB_WORKSPACE/metamod-source" \
+            --hl2sdk-manifests "$GITHUB_WORKSPACE/hl2sdk-manifests"
+
+      - name: Build
+        working-directory: decoy_teleport/native/build
+        run: ambuild
+
+      - name: Collect artifacts
+        run: |
+          mkdir -p dist/addons/decoy_teleport/bin/linux64
+          mkdir -p dist/addons/metamod
+
+          find decoy_teleport/native/build -name "decoy_teleport.so" -exec \
+            cp {} dist/addons/decoy_teleport/bin/linux64/ \;
+
+          cp decoy_teleport/native/addons/metamod/decoy_teleport.vdf \
+             dist/addons/metamod/
+
+          cp decoy_teleport/native/gamedata/decoy_teleport.games.txt \
+             dist/addons/decoy_teleport/
+
+          cp decoy_teleport/native/addons/decoy_teleport/decoy_teleport.ini.example \
+             dist/addons/decoy_teleport/
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: DecoyTeleport-linux64
+          path: dist/
+          retention-days: 30

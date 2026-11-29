@@ -1,0 +1,29 @@
+# AMBuildScript for DecoyTeleport — Metamod:Source CS2 plugin.
+# The MMS loader injects: MMSPlugin, builder — do not import manually.
+
+import os
+
+sourceFiles = [
+    'src/decoy_teleport.cpp',
+    'src/vip_checker.cpp',
+    'src/config.cpp',
+]
+
+# Extra include dir for vip_api.h (stub locally; real header fetched in CI)
+extraIncludes = [
+    os.path.join(builder.sourcePath, 'include'),
+]
+
+for sdk_name in MMSPlugin.sdks:
+    for arch in MMSPlugin.sdks[sdk_name].archs:
+        binary = MMSPlugin.PluginBinary('decoy_teleport', builder, MMSPlugin.sdks[sdk_name], arch)
+
+        binary.sources += sourceFiles
+
+        for inc in extraIncludes:
+            binary.compiler.includes += [inc]
+
+        # No external runtime dependencies — VIP is checked via IVIPApi (Metamod interface),
+        # no MySQL client library required.
+
+        MMSPlugin.finish_binary(builder, binary, sdk_name)

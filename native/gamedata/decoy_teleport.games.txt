@@ -1,0 +1,28 @@
+"Games"
+{
+    // Teleport virtual function indices from CS2Fixes gamedata.
+    // Source: https://github.com/Source2ZE/CS2Fixes/blob/main/gamedata/cs2fixes.jsonc
+    // "Teleport": { "windows": 165, "linux": 164 }
+    //
+    // These are vtable SLOT indices (not byte offsets).
+    // The plugin reads them directly in code via VTABLE_TELEPORT_IDX.
+    // Update this file and the #define in decoy_teleport.cpp together
+    // when CS2 updates break the vtable layout.
+    //
+    // To verify on your server:
+    //   1. Load CS2Fixes alongside this plugin.
+    //   2. Run: meta game_data_check
+    //   3. If Teleport index changed, update VTABLE_TELEPORT_IDX and rebuild.
+
+    "#default"
+    {
+        "Offsets"
+        {
+            "CBaseEntity_Teleport"
+            {
+                "linux"   "164"
+                "windows" "165"
+            }
+        }
+    }
+}

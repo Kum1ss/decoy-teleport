@@ -1,0 +1,19 @@
+# Aider
+.aider*
+
+# .NET build output
+bin/
+obj/
+
+# Native build output
+native/build/
+
+# Secrets — never commit these
+*.env
+*.password
+*.secret
+decoy_teleport.ini
+
+# OS
+Thumbs.db
+.DS_Store
