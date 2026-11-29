@@ -39,15 +39,17 @@ jobs:
         run: |
           echo "=== pwd ===" && pwd
           echo "=== deps/ ===" && ls -la "$GITHUB_WORKSPACE/deps/"
+          echo "=== ambuild2 location ===" && python3 -c "import ambuild2; print(ambuild2.__file__)"
           mkdir -p build
           cd build
           echo "=== pwd inside build ===" && pwd
-          python3 ../configure.py \
+          python3 -X dev ../configure.py \
             --enable-optimize \
             --sdks cs2 \
             --hl2sdk-root   "$GITHUB_WORKSPACE/deps" \
-            --mms-path      "$GITHUB_WORKSPACE/deps/metamod-source" \
+            --mms_path      "$GITHUB_WORKSPACE/deps/metamod-source" \
             --hl2sdk-manifests "$GITHUB_WORKSPACE/deps/metamod-source/hl2sdk-manifests"
+          echo "=== exit code: $? ==="
           echo "=== ls after configure ===" && ls -la
           find . -name ".ambuild2" -maxdepth 3 || echo "WARNING: .ambuild2 not found"
 
