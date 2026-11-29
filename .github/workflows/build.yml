@@ -14,17 +14,17 @@ jobs:
     container: ghcr.io/source2ze/build-containers:steamrt3
 
     steps:
-      # Plugin checks out to GITHUB_WORKSPACE root (not a subdirectory).
-      # This is required so that configure.py can find metamod-source at ../metamod-source.
       - name: Checkout plugin
         uses: actions/checkout@v4
+        with:
+          path: decoy_teleport
 
       - name: Checkout Metamod:Source (+ hl2sdk-manifests submodule)
         uses: actions/checkout@v4
         with:
           repository: alliedmodders/metamod-source
           ref: master
-          path: ../metamod-source
+          path: deps/metamod-source
           submodules: recursive
 
       - name: Checkout hl2sdk (cs2)
@@ -32,33 +32,31 @@ jobs:
         with:
           repository: alliedmodders/hl2sdk
           ref: cs2
-          path: ../hl2sdk-cs2
+          path: deps/hl2sdk-cs2
 
-      # configure.py is invoked from inside native/build/ — AMBuild writes
-      # .ambuild2 into cwd and refuses to run if invoked from outside.
       - name: Configure
-        working-directory: native
+        working-directory: decoy_teleport/native
         run: |
           echo "=== pwd ===" && pwd
-          echo "=== ls native/ ===" && ls -la
+          echo "=== deps/ ===" && ls -la "$GITHUB_WORKSPACE/deps/"
           mkdir -p build
           cd build
           echo "=== pwd inside build ===" && pwd
           python3 ../configure.py \
             --enable-optimize \
             --sdks cs2 \
-            --hl2sdk-root   "$GITHUB_WORKSPACE/.." \
-            --mms-path      "$GITHUB_WORKSPACE/../metamod-source" \
-            --hl2sdk-manifests "$GITHUB_WORKSPACE/../metamod-source/hl2sdk-manifests"
+            --hl2sdk-root   "$GITHUB_WORKSPACE/deps" \
+            --mms-path      "$GITHUB_WORKSPACE/deps/metamod-source" \
+            --hl2sdk-manifests "$GITHUB_WORKSPACE/deps/metamod-source/hl2sdk-manifests"
           echo "=== ls after configure ===" && ls -la
           find . -name ".ambuild2" -maxdepth 3 || echo "WARNING: .ambuild2 not found"
 
       - name: Build
-        working-directory: native/build
+        working-directory: decoy_teleport/native/build
         run: ambuild
 
       - name: Check glibc requirements
-        working-directory: native/build
+        working-directory: decoy_teleport/native/build
         run: |
           SO=$(find . -name "decoy_teleport.so" | head -1)
           echo "Found: $SO"
@@ -66,7 +64,7 @@ jobs:
 
       - name: Create archive
         run: |
-          cd native/build/package
+          cd decoy_teleport/native/build/package
           zip -r "$GITHUB_WORKSPACE/DecoyTeleport-linux64.zip" addons
 
       - name: Upload artifact
