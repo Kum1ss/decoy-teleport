@@ -56,7 +56,12 @@ jobs:
 
       - name: Build
         working-directory: decoy_teleport/native/build
-        run: ambuild
+        run: |
+          echo "=== hl2sdk-cs2 top-level dirs ==="
+          ls "$GITHUB_WORKSPACE/deps/hl2sdk-cs2/"
+          echo "=== tier dirs ==="
+          ls "$GITHUB_WORKSPACE/deps/hl2sdk-cs2/" | grep -E 'tier|entity|kv3' || true
+          ambuild
 
       - name: Check glibc requirements
         working-directory: decoy_teleport/native/build

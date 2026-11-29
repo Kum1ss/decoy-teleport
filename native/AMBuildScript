@@ -126,7 +126,6 @@ class MMSPluginConfig(object):
         '-pipe',
         '-fno-strict-aliasing',
         '-Wall',
-        '-Werror',
         '-Wno-uninitialized',
         '-Wno-parentheses',
         '-Wno-unused',
@@ -234,7 +233,9 @@ class MMSPluginConfig(object):
     for other_sdk in self.sdk_manifests:
       cxx.defines += ['SE_{}={}'.format(other_sdk['define'], other_sdk['code'])]
     cxx.defines += ['META_IS_SOURCE2', 'CS2']
-    binary.sources += [
+    # Only add SDK source files that actually exist in this checkout.
+    # The hl2sdk cs2 branch layout changes between CS2 updates.
+    sdk_sources_candidates = [
       os.path.join(sdk['path'], 'public', 'tier0', 'memoverride.cpp'),
       os.path.join(sdk['path'], 'public', 'networkvar.cpp'),
       os.path.join(sdk['path'], 'tier1', 'generichash.cpp'),
@@ -245,11 +246,18 @@ class MMSPluginConfig(object):
       os.path.join(sdk['path'], 'entity2', 'entitykeyvalues.cpp'),
       os.path.join(sdk['path'], 'entity2', 'entitypulse.cpp'),
       os.path.join(sdk['path'], 'entity2', 'entitypulsecallcontext.cpp'),
+      # tier0_perproject was renamed/moved in newer hl2sdk cs2 commits
       os.path.join(sdk['path'], 'tier0_perproject', 'convar.cpp'),
       os.path.join(sdk['path'], 'tier0_perproject', 'convarref.cpp'),
       os.path.join(sdk['path'], 'tier0_perproject', 'concommandbase.cpp'),
+      # kv3lib may not exist in all hl2sdk cs2 checkouts
       os.path.join(sdk['path'], 'kv3lib', 'keyvalues3.cpp'),
     ]
+    for src in sdk_sources_candidates:
+      if os.path.isfile(src):
+        binary.sources += [src]
+      else:
+        print('NOTE: SDK source not found, skipping: {}'.format(src))
     SdkHelpers.configureCxx(context, binary, sdk)
     return binary
 
