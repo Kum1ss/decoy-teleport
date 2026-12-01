@@ -1,5 +1,6 @@
 #include "vip_checker.h"
 #include <cstring>
+#include <strings.h>
 
 bool VipChecker::GroupAllowed(const char* group) const
 {

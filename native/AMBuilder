@@ -1,19 +1,13 @@
 # vim: set sts=2 ts=8 sw=2 tw=99 et ft=python:
 import os
 
+project = builder.LibraryProject(MMSPlugin.metadata["name"])
+
 for sdk_target in MMSPlugin.sdk_targets:
   sdk = sdk_target.sdk
   cxx = sdk_target.cxx
 
-  cxx.cxxflags += ['-Wno-invalid-offsetof', '-Wno-reorder-ctor']
-  if cxx.target.platform == 'linux':
-    cxx.defines += [
-      'bswap_16=__builtin_bswap16',
-      'bswap_32=__builtin_bswap32',
-      'bswap_64=__builtin_bswap64',
-    ]
-
-  binary = MMSPlugin.HL2Library(builder, cxx, MMSPlugin.plugin_name, sdk)
+  binary = MMSPlugin.HL2Library(builder, cxx, project, sdk)
 
   binary.compiler.cxxincludes += [
     os.path.join(builder.sourcePath, 'include'),
@@ -25,5 +19,10 @@ for sdk_target in MMSPlugin.sdk_targets:
     'src/config.cpp',
   ]
 
-  nodes = builder.Add(binary)
-  MMSPlugin.binaries += [nodes]
+  # Same as the Metamod s2_sample_mm: generates network_connection.pb.h
+  # which isource2server.h includes.
+  binary.custom = [builder.tools.Protoc(protoc = sdk_target.protoc, sources = [
+    os.path.join(sdk['path'], 'common', 'network_connection.proto'),
+  ])]
+
+MMSPlugin.tasks += builder.Add(project)

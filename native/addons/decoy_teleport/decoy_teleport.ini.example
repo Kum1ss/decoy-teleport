@@ -5,23 +5,6 @@
 # Leave empty to allow ALL VIP groups (any player with active VIP).
 AllowedGroups = PRO,SPONSOR,DIVINE,SO-OWNER,VIPTEST
 
-# Chat message shown to non-VIP players (supports CS2 chat color codes \x01-\x10)
+# Chat message shown to non-VIP players.
+# Chat colors are written as \xNN (two hex digits), e.g. \x01 \x06 \x07.
 NotVipMessage = \x01[\x06DecoyTeleport\x01] \x07This feature is for VIP players only.
-
-# CBaseEntity::Teleport vtable slot index.
-# Source: CS2Fixes gamedata/cs2fixes.jsonc commit 1c3249d1 (2026-11-22)
-# Update these values after a CS2 update that changes the vtable layout.
-# Set to -1 to disable teleport entirely (safe fallback).
-TeleportVtableLinux   = 164
-TeleportVtableWindows = 165
-
-# Byte offset of m_hPlayerPawn on CCSPlayerController.
-# Required to teleport the actual player body. Without it the controller is
-# teleported, which may not move the visible model.
-#
-# How to find the correct value:
-#   https://github.com/a2x/cs2-dumper  (updated after each CS2 patch)
-#   Look for m_hPlayerPawn under CCSPlayerController — use that decimal offset.
-#
-# Set to -1 to skip pawn lookup (logs a warning on each teleport).
-PlayerPawnOffset = -1

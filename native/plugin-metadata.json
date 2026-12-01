@@ -1,0 +1,11 @@
+{
+    "name": "decoy_teleport",
+    "alias": "decoy_teleport",
+    "display_name": "Decoy Teleport",
+    "description": "Teleports VIP players to decoy grenade position",
+    "author": "Developer",
+    "url": "",
+    "log_tag": "DECOY_TP",
+    "license": "GPL",
+    "version": "1.1.0"
+}

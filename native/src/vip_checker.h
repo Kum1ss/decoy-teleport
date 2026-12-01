@@ -1,5 +1,6 @@
 #pragma once
 
+#include <ISmmPlugin.h>
 #include <string>
 #include <algorithm>
 #include "config.h"

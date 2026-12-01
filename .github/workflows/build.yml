@@ -27,22 +27,20 @@ jobs:
           path: deps/metamod-source
           submodules: recursive
 
-      - name: Checkout hl2sdk (cs2)
+      # alliedmodders/hl2sdk branch cs2 is no longer maintained (its README points
+      # to s2sdk); Metamod master and tier0_perproject/convar.cpp need s2sdk.
+      - name: Checkout s2sdk (cs2) as hl2sdk-cs2
         uses: actions/checkout@v4
         with:
-          repository: alliedmodders/hl2sdk
+          repository: alliedmodders/s2sdk
           ref: cs2
           path: deps/hl2sdk-cs2
 
       - name: Configure
         working-directory: decoy_teleport/native
         run: |
-          echo "=== pwd ===" && pwd
-          echo "=== deps ===" && ls -la "$GITHUB_WORKSPACE/deps/"
-          python3 -c "import ambuild2; print('ambuild2:', ambuild2.__file__)"
           mkdir -p build
           cd build
-          echo "=== pwd inside build ===" && pwd
           python3 ../configure.py \
             --enable-optimize \
             -s cs2 \
@@ -50,29 +48,21 @@ jobs:
             --hl2sdk-root     "$GITHUB_WORKSPACE/deps" \
             --mms_path        "$GITHUB_WORKSPACE/deps/metamod-source" \
             --hl2sdk-manifests "$GITHUB_WORKSPACE/deps/metamod-source/hl2sdk-manifests"
-          echo "=== exit $? ==="
-          echo "=== ls build ===" && ls -la
-          find . -name ".ambuild2" -maxdepth 3 && echo "✓ .ambuild2 found" || echo "✗ .ambuild2 NOT found"
 
       - name: Build
         working-directory: decoy_teleport/native/build
-        run: |
-          echo "=== hl2sdk-cs2 top-level dirs ==="
-          ls "$GITHUB_WORKSPACE/deps/hl2sdk-cs2/"
-          echo "=== tier dirs ==="
-          ls "$GITHUB_WORKSPACE/deps/hl2sdk-cs2/" | grep -E 'tier|entity|kv3' || true
-          ambuild
+        run: ambuild
 
       - name: Check glibc requirements
         working-directory: decoy_teleport/native/build
         run: |
-          SO=$(find . -name "decoy_teleport.so" | head -1)
+          SO=$(find package -name "decoy_teleport.so" | head -1)
           echo "Found: $SO"
-          objdump -T "$SO" | grep GLIBC | grep -oP 'GLIBC_\S+' | sort -u
+          objdump -T "$SO" | grep -oE 'GLIBC_[0-9.]+' | sort -uV
 
       - name: Create archive
         run: |
-          cd decoy_teleport/native/build/package
+          cd decoy_teleport/native/build/package/cs2
           zip -r "$GITHUB_WORKSPACE/DecoyTeleport-linux64.zip" addons
 
       - name: Upload artifact

@@ -1,8 +1,4 @@
 #include "decoy_teleport.h"
-#include <ISmmPlugin.h>
-#include <igameevents.h>
-#include <eiface.h>
-#include <iserver.h>
 #include <cstring>
 #include <cstdio>
 
@@ -10,35 +6,75 @@
 DecoyTeleport g_DecoyTeleport;
 PLUGIN_EXPOSE(DecoyTeleport, g_DecoyTeleport);
 
-IVEngineServer2*     g_pEngine    = nullptr;
-IGameEventManager2*  g_pGameEvents = nullptr;
+static IUtilsApi* g_pUtils = nullptr;
 
-// ── Teleport via vtable ───────────────────────────────────────────────────────
-// Index is loaded from config at startup (TeleportVtableLinux / TeleportVtableWindows).
-// Source: CS2Fixes gamedata/cs2fixes.jsonc commit 1c3249d1 (2026-11-22):
-//   "Teleport": { "linux": 164, "windows": 165 }
-// Set to -1 until confirmed safe; if still -1 after Load(), teleport is disabled.
-
-static int s_TeleportIdx = -1;
-
-typedef void (*TeleportFn)(CBaseEntity*, const Vector*, const QAngle*, const Vector*);
-
-static bool CallTeleport(CBaseEntity* pEnt, float x, float y, float z)
+// ── decoy_started handler ─────────────────────────────────────────────────────
+// Port of the C# OnDecoyStarted, step by step.
+// Registered through IUtilsApi::HookEvent (same call shape as cs2-vip's
+// HookEvent(g_PLID, "player_spawn", ...) in vip.cpp:1436).
+static void OnDecoyStarted(const char* szName, IGameEvent* pEvent, bool bDontBroadcast)
 {
-    if (s_TeleportIdx < 0)
+    if (!pEvent || !g_pUtils)
+        return;
+
+    // C#: player = @event.Userid; null/invalid -> return
+    CEntityInstance* pController = pEvent->GetPlayerController("userid");
+    if (!pController)
+        return;
+
+    // C#: player.IsBot / player.IsHLTV -> return.
+    // NOT PORTED: hl2sdk has no CCSPlayerController schema class, so these flags
+    // cannot be read here. Bots are never VIP, so they get no teleport.
+
+    CPlayerSlot slot = pEvent->GetPlayerSlot("userid");
+    if (!slot.IsValid())
+        return;
+    const int iSlot = slot.Get();
+
+    // C#: _vip == null || !_vip.IsVip(player) -> PrintToChat(NotVipMessage)
+    if (!g_DecoyTeleport.m_VipChecker.HasApi())
+        return; // VIP API unavailable: teleport disabled for everyone
+
+    if (!g_DecoyTeleport.m_VipChecker.IsVip(iSlot))
     {
-        META_LOG(g_PLAPI, "[DecoyTeleport] Teleport disabled: vtable index not set.");
-        return false;
+        g_pUtils->PrintToChat(iSlot, "%s", g_DecoyTeleport.m_Config.NotVipMessage.c_str());
+        return;
     }
 
-    if (!pEnt)
-        return false;
+    // C#: IsValidDecoyProjectile(@event.Entityid)
+    //     -> entity exists and DesignerName == "decoy_projectile"
+    CEntitySystem* pEntitySystem = g_pUtils->GetCEntitySystem();
+    if (!pEntitySystem)
+    {
+        META_LOG(g_PLAPI, "Entity system unavailable - teleport skipped.");
+        return;
+    }
+    const int entityId = pEvent->GetInt("entityid");
+    CEntityInstance* pGrenade = pEntitySystem->GetEntityInstance(CEntityIndex(entityId));
+    if (!pGrenade)
+        return;
+    const char* cls = pGrenade->GetClassname();
+    if (!cls || strcmp(cls, "decoy_projectile") != 0)
+        return;
 
-    Vector pos(x, y, z);
-    void** vtable = *reinterpret_cast<void***>(pEnt);
-    TeleportFn fn = reinterpret_cast<TeleportFn>(vtable[s_TeleportIdx]);
-    fn(pEnt, &pos, nullptr, nullptr);
-    return true;
+    // C#: player.PlayerPawn valid -> pawn
+    CEntityInstance* pPawn = pEvent->GetPlayerPawn("userid");
+    if (!pPawn)
+    {
+        META_LOG(g_PLAPI, "No pawn for slot %d - teleport skipped.", iSlot);
+        return;
+    }
+
+    // C#: pawn.Teleport(new Vector(@event.X, @event.Y, @event.Z), AbsRotation, AbsVelocity)
+    // Angles/velocity are passed as nullptr = "leave unchanged" (assumed semantics of
+    // IUtilsApi::TeleportEntity; verify on server).
+    Vector pos(pEvent->GetFloat("x"), pEvent->GetFloat("y"), pEvent->GetFloat("z"));
+
+    // CBaseEntity is only forward-declared in the SDK headers; CEntityInstance is its
+    // single base, so the pointer value is identical.
+    g_pUtils->TeleportEntity(reinterpret_cast<CBaseEntity*>(pPawn), &pos, nullptr, nullptr);
+
+    META_LOG(g_PLAPI, "Teleported slot %d to (%.2f, %.2f, %.2f)", iSlot, pos.x, pos.y, pos.z);
 }
 
 // ── Load / Unload ─────────────────────────────────────────────────────────────
@@ -46,169 +82,51 @@ bool DecoyTeleport::Load(PluginId id, ISmmAPI* ismm, char* error, size_t maxlen,
 {
     PLUGIN_SAVEVARS();
 
-    GET_V_IFACE_CURRENT(GetEngineFactory, g_pEngine,
-        IVEngineServer2, INTERFACEVERSION_VENGINESERVER);
-    GET_V_IFACE_CURRENT(GetEngineFactory, g_pGameEvents,
-        IGameEventManager2, INTERFACEVERSION_GAMEEVENTSMANAGER2);
-
-    // Load config
     char cfgPath[512];
     ismm->PathFormat(cfgPath, sizeof(cfgPath),
         "%s/addons/decoy_teleport/decoy_teleport.ini", ismm->GetBaseDir());
 
     if (!m_Config.Load(cfgPath))
-        META_LOG(g_PLAPI, "Config not found at %s — using defaults.", cfgPath);
-
-#ifdef _WIN32
-    s_TeleportIdx = m_Config.TeleportVtableWindows;
-#else
-    s_TeleportIdx = m_Config.TeleportVtableLinux;
-#endif
-
-    if (s_TeleportIdx < 0)
-    {
-        META_LOG(g_PLAPI, "WARNING: TeleportVtable index is negative — teleport disabled.");
-        META_LOG(g_PLAPI, "Update TeleportVtableLinux/Windows in decoy_teleport.ini and reload.");
-    }
-    else
-    {
-        META_LOG(g_PLAPI, "Teleport vtable index: %d (update if CS2 patches vtable).", s_TeleportIdx);
-    }
+        META_LOG(g_PLAPI, "Config not found at %s - using defaults.", cfgPath);
 
     m_VipChecker.Init(&m_Config);
 
-    if (g_pGameEvents)
-        g_pGameEvents->AddListener(this, "decoy_started", true);
-
-    META_LOG(g_PLAPI, "Loaded v%s", PLUGIN_VERSION);
+    META_LOG(g_PLAPI, "Loaded v%s", PLUGIN_FULL_VERSION);
     return true;
 }
 
 bool DecoyTeleport::Unload(char* error, size_t maxlen)
 {
-    if (g_pGameEvents)
-        g_pGameEvents->RemoveListener(this);
+    if (g_pUtils)
+        g_pUtils->ClearAllHooks(g_PLID);
+    g_pUtils = nullptr;
+    m_VipChecker.SetVipApi(nullptr);
     return true;
 }
 
 void DecoyTeleport::AllPluginsLoaded()
 {
-    // Acquire IVIPApi from cs2-vip (Pisex/cs2-vip).
-    // VIP_INTERFACE = "IVIPApi" — defined in include/vip.h
-    int ret = META_IFACE_FAILED;
-    IVIPApi* vipApi = reinterpret_cast<IVIPApi*>(
-        g_SMAPI->MetaFactory(VIP_INTERFACE, &ret, nullptr));
-
-    if (!vipApi || ret == META_IFACE_FAILED)
+    int ret = META_IFACE_OK;
+    g_pUtils = static_cast<IUtilsApi*>(g_SMAPI->MetaFactory(UTILS_INTERFACE, &ret, nullptr));
+    if (ret == META_IFACE_FAILED || !g_pUtils)
     {
-        META_LOG(g_PLAPI, "IVIPApi not found — teleport will be DISABLED for all players.");
-        META_LOG(g_PLAPI, "Make sure cs2-vip is loaded and listed before DecoyTeleport.");
+        g_pUtils = nullptr;
+        META_LOG(g_PLAPI, "Utils not loaded, DecoyTeleport disabled");
+        return;
+    }
+
+    ret = META_IFACE_OK;
+    IVIPApi* vipApi = static_cast<IVIPApi*>(g_SMAPI->MetaFactory(VIP_INTERFACE, &ret, nullptr));
+    if (ret == META_IFACE_FAILED || !vipApi)
+    {
         vipApi = nullptr;
+        META_LOG(g_PLAPI, "IVIPApi not found - teleport DISABLED for all players.");
     }
     else
     {
-        META_LOG(g_PLAPI, "IVIPApi acquired — VIP checks active.");
+        META_LOG(g_PLAPI, "IVIPApi acquired - VIP checks active.");
     }
-
     m_VipChecker.SetVipApi(vipApi);
-}
 
-void* DecoyTeleport::OnMetamodQuery(const char* iface, int* ret)
-{
-    if (ret) *ret = META_IFACE_FAILED;
-    return nullptr;
-}
-
-// ── Game event: decoy_started ─────────────────────────────────────────────────
-void DecoyTeleport::FireGameEvent(IGameEvent* event)
-{
-    if (!event || strcmp(event->GetName(), "decoy_started") != 0)
-        return;
-
-    OnDecoyStarted(event);
-}
-
-void DecoyTeleport::OnDecoyStarted(IGameEvent* event)
-{
-    if (!m_VipChecker.HasApi())
-        return; // VIP API unavailable — deny everyone silently
-
-    int userid = event->GetInt("userid");
-    CPlayerSlot slot = g_pEngine->GetPlayerSlotFromUserID(userid);
-    if (!slot.IsValid())
-        return;
-
-    int iSlot = slot.Get(); // 0-based
-
-    // Grenade landing coordinates from the event (same as C# @event.X/Y/Z)
-    float x = event->GetFloat("x");
-    float y = event->GetFloat("y");
-    float z = event->GetFloat("z");
-
-    // VIP check via IVIPApi (iSlot matches what cs2-vip uses internally)
-    if (!m_VipChecker.IsVip(iSlot))
-    {
-        g_pEngine->ClientPrintf(slot, m_Config.NotVipMessage.c_str());
-        return;
-    }
-
-    // Obtain the player PAWN entity.
-    //
-    // CEntityIndex(iSlot + 1) → CCSPlayerController (the "brain" entity).
-    // The visible player body is a separate CCSPlayerPawn, stored as a CHandle
-    // at offset m_hPlayerPawn inside the controller.
-    //
-    // A CHandle<T> is a 32-bit integer: high 15 bits = entry index, low 15 bits = serial.
-    // GetEntityInstance(CEntityIndex(handle & 0x7FFF)) resolves it to the pawn pointer.
-    //
-    // PlayerPawnOffset in the ini controls the byte offset of m_hPlayerPawn.
-    // Source: cs2-schema dumps / CS2Fixes SchemaSystem usage.
-    // If offset is -1 (not configured) we fall back to teleporting the controller —
-    // log a warning so the server operator knows to set it.
-
-    CBaseEntity* pController = static_cast<CBaseEntity*>(
-        g_pEntitySystem->GetEntityInstance(CEntityIndex(iSlot + 1)));
-
-    if (!pController)
-        return;
-
-    CBaseEntity* pEntity = nullptr;
-
-    if (m_Config.PlayerPawnOffset > 0)
-    {
-        // Read the CHandle value at the configured offset.
-        uint32_t hPawn = *reinterpret_cast<uint32_t*>(
-            reinterpret_cast<uint8_t*>(pController) + m_Config.PlayerPawnOffset);
-
-        int pawnEntIdx = static_cast<int>(hPawn & 0x7FFF);
-        if (pawnEntIdx > 0)
-        {
-            pEntity = static_cast<CBaseEntity*>(
-                g_pEntitySystem->GetEntityInstance(CEntityIndex(pawnEntIdx)));
-        }
-
-        if (!pEntity)
-        {
-            META_LOG(g_PLAPI,
-                "WARNING: pawn lookup failed for slot %d (handle=0x%X, idx=%d). "
-                "Check PlayerPawnOffset in decoy_teleport.ini.",
-                iSlot, hPawn, pawnEntIdx);
-            return;
-        }
-    }
-    else
-    {
-        // TODO: set PlayerPawnOffset in decoy_teleport.ini to get the real pawn.
-        // Without it, teleporting the controller may not move the visible model.
-        META_LOG(g_PLAPI,
-            "WARNING: PlayerPawnOffset not set — teleporting controller for slot %d. "
-            "Set PlayerPawnOffset in decoy_teleport.ini.",
-            iSlot);
-        pEntity = pController;
-    }
-
-    if (!CallTeleport(pEntity, x, y, z))
-        return;
-
-    META_LOG(g_PLAPI, "Teleported slot %d to (%.2f, %.2f, %.2f)", iSlot, x, y, z);
+    g_pUtils->HookEvent(g_PLID, "decoy_started", OnDecoyStarted);
 }
