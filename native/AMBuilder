@@ -17,6 +17,13 @@ for sdk_target in MMSPlugin.sdk_targets:
     'src/decoy_teleport.cpp',
     'src/vip_checker.cpp',
     'src/config.cpp',
+    # CEntitySystem::GetEntityIdentity is defined here, not exported by the engine;
+    # without it Metamod fails with "undefined symbol ... GetEntityIdentity".
+    os.path.join(sdk['path'], 'entity2', 'entitysystem.cpp'),
+    # Pulled in by entitysystem.cpp; same set CS2Fixes compiles from the SDK.
+    os.path.join(sdk['path'], 'entity2', 'entityidentity.cpp'),
+    os.path.join(sdk['path'], 'entity2', 'entitykeyvalues.cpp'),
+    os.path.join(sdk['path'], 'tier0_perproject', 'keyvalues3.cpp'),
   ]
 
   # Same as the Metamod s2_sample_mm: generates network_connection.pb.h
